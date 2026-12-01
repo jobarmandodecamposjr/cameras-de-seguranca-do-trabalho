@@ -925,7 +925,7 @@ class VisualizadorRegistrosEventos(ctk.CTkToplevel):
         super().__init__(parent)
         self.parent = parent
         self.diretorio_eventos = diretorio_eventos
-        self.title("Registros de eventos")
+        self.title("")
         self.configure(fg_color="#121212")
         parent.update_idletasks()
         largura = max(800, parent.winfo_width())
@@ -933,7 +933,7 @@ class VisualizadorRegistrosEventos(ctk.CTkToplevel):
         x = parent.winfo_rootx()
         y = parent.winfo_rooty()
         self.geometry(f"{largura}x{altura}+{x}+{y}")
-        self.resizable(True, True)
+        self.attributes("-fullscreen", True)
         self.bind("<Escape>", lambda event: self.destroy())
 
         self.image_paths = []
@@ -942,31 +942,6 @@ class VisualizadorRegistrosEventos(ctk.CTkToplevel):
         self.image_original = None
         self.image_tk = None
         self._resize_after_id = None
-
-        header = ctk.CTkFrame(self, fg_color="#1a1a1a", corner_radius=0)
-        header.pack(fill="x")
-        ctk.CTkLabel(
-            header, text="REGISTROS DE EVENTOS",
-            font=("Roboto", 18, "bold"), text_color="white"
-        ).pack(side="left", padx=20, pady=12)
-        window_controls = ctk.CTkFrame(header, fg_color="transparent")
-        window_controls.pack(side="right", padx=8, pady=6)
-        ctk.CTkButton(
-            window_controls, text="—", width=42, height=34,
-            fg_color="#252525", hover_color="#424242",
-            command=self.minimizar
-        ).pack(side="left", padx=2)
-        self.btn_maximizar = ctk.CTkButton(
-            window_controls, text="□", width=42, height=34,
-            fg_color="#252525", hover_color="#424242",
-            command=self.alternar_maximizado
-        )
-        self.btn_maximizar.pack(side="left", padx=2)
-        ctk.CTkButton(
-            window_controls, text="×", width=42, height=34,
-            fg_color=parent.ACCENT_RED, hover_color=parent.ACCENT_WINE,
-            command=self.destroy
-        ).pack(side="left", padx=2)
 
         self.video_container = ctk.CTkFrame(self, fg_color="black", corner_radius=0)
         self.video_container.pack(expand=True, fill="both", padx=8, pady=(8, 2))
@@ -1015,26 +990,10 @@ class VisualizadorRegistrosEventos(ctk.CTkToplevel):
         if not self.winfo_exists():
             return
         self.attributes("-topmost", True)
-        self.state("zoomed")
+        self.attributes("-fullscreen", True)
         self.lift()
         self.focus_force()
-        self._atualizar_botao_maximizar()
         self.after(500, lambda: self.attributes("-topmost", False) if self.winfo_exists() else None)
-
-    def minimizar(self):
-        self.state("iconic")
-
-    def alternar_maximizado(self):
-        if self.state() == "zoomed":
-            self.state("normal")
-        else:
-            self.state("zoomed")
-        self.after(100, self._atualizar_botao_maximizar)
-
-    def _atualizar_botao_maximizar(self):
-        if self.winfo_exists():
-            texto = "❐" if self.state() == "zoomed" else "□"
-            self.btn_maximizar.configure(text=texto)
 
     def carregar_imagens(self):
         self.pause_video()
