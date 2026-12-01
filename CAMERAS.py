@@ -928,14 +928,8 @@ class VisualizadorRegistrosEventos(ctk.CTkToplevel):
         self.title("Registros de eventos")
         self.configure(fg_color="#121212")
         self.resizable(True, True)
-        parent.update_idletasks()
-        largura = min(1100, max(800, parent.winfo_width()))
-        altura = min(760, max(600, parent.winfo_height()))
-        self.geometry(
-            f"{largura}x{altura}"
-            f"+{parent.winfo_rootx() + (parent.winfo_width() - largura) // 2}"
-            f"+{parent.winfo_rooty() + (parent.winfo_height() - altura) // 2}"
-        )
+        self.minsize(800, 600)
+        self.geometry("800x600")
         self.bind("<Escape>", lambda event: self.destroy())
 
         self.image_paths = []
@@ -992,49 +986,20 @@ class VisualizadorRegistrosEventos(ctk.CTkToplevel):
         if not self.winfo_exists():
             return
         limites_monitor = self._obter_limites_monitor_principal()
-        if limites_monitor:
-            esquerda, topo, direita, base = limites_monitor
-            self.geometry(
-                f"{direita - esquerda}x{base - topo}+{esquerda}+{topo}"
-            )
-        self.state("normal")
-        self.update_idletasks()
+        if not limites_monitor:
+            limites_monitor = (0, 0, self.winfo_screenwidth(), self.winfo_screenheight())
+        esquerda, topo, direita, base = limites_monitor
+        largura = min(800, direita - esquerda)
+        altura = min(600, base - topo)
+        self.geometry(
+            f"{largura}x{altura}"
+            f"+{esquerda + (direita - esquerda - largura) // 2}"
+            f"+{topo + (base - topo - altura) // 2}"
+        )
         self.attributes("-topmost", True)
-        self.update_idletasks()
-        if not self._maximizar_no_monitor(limites_monitor):
-            self.state("zoomed")
         self.lift()
         self.focus_force()
         self.after(500, lambda: self.attributes("-topmost", False) if self.winfo_exists() else None)
-
-    def _maximizar_no_monitor(self, limites_monitor):
-        if platform.system() != "Windows" or not limites_monitor:
-            return False
-        try:
-            import ctypes
-            from ctypes import wintypes
-
-            esquerda, topo, direita, base = limites_monitor
-            user32 = ctypes.windll.user32
-            user32.SetWindowPos.argtypes = [
-                wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
-                ctypes.c_int, ctypes.c_int, wintypes.UINT
-            ]
-            user32.SetWindowPos.restype = wintypes.BOOL
-            user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
-            user32.ShowWindow.restype = wintypes.BOOL
-            hwnd = self.winfo_id()
-            user32.SetWindowPos(
-                hwnd, None, esquerda, topo,
-                direita - esquerda, base - topo,
-                0x0004 | 0x0010
-            )
-            user32.ShowWindow(hwnd, 3)
-            self.update_idletasks()
-            return True
-        except (AttributeError, OSError, TypeError) as e:
-            print(f"[-] BIO: Erro ao maximizar no monitor do sistema: {e}")
-            return False
 
     def _obter_limites_monitor_principal(self):
         if platform.system() != "Windows":
