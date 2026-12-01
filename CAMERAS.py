@@ -994,21 +994,47 @@ class VisualizadorRegistrosEventos(ctk.CTkToplevel):
         limites_monitor = self._obter_limites_monitor_principal()
         if limites_monitor:
             esquerda, topo, direita, base = limites_monitor
-            largura = min(1100, direita - esquerda)
-            altura = min(760, base - topo)
             self.geometry(
-                f"{largura}x{altura}"
-                f"+{esquerda + (direita - esquerda - largura) // 2}"
-                f"+{topo + (base - topo - altura) // 2}"
+                f"{direita - esquerda}x{base - topo}+{esquerda}+{topo}"
             )
         self.state("normal")
         self.update_idletasks()
         self.attributes("-topmost", True)
-        self.state("zoomed")
         self.update_idletasks()
+        if not self._maximizar_no_monitor(limites_monitor):
+            self.state("zoomed")
         self.lift()
         self.focus_force()
         self.after(500, lambda: self.attributes("-topmost", False) if self.winfo_exists() else None)
+
+    def _maximizar_no_monitor(self, limites_monitor):
+        if platform.system() != "Windows" or not limites_monitor:
+            return False
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            esquerda, topo, direita, base = limites_monitor
+            user32 = ctypes.windll.user32
+            user32.SetWindowPos.argtypes = [
+                wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
+                ctypes.c_int, ctypes.c_int, wintypes.UINT
+            ]
+            user32.SetWindowPos.restype = wintypes.BOOL
+            user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+            user32.ShowWindow.restype = wintypes.BOOL
+            hwnd = self.winfo_id()
+            user32.SetWindowPos(
+                hwnd, None, esquerda, topo,
+                direita - esquerda, base - topo,
+                0x0004 | 0x0010
+            )
+            user32.ShowWindow(hwnd, 3)
+            self.update_idletasks()
+            return True
+        except (AttributeError, OSError, TypeError) as e:
+            print(f"[-] BIO: Erro ao maximizar no monitor do sistema: {e}")
+            return False
 
     def _obter_limites_monitor_principal(self):
         if platform.system() != "Windows":
