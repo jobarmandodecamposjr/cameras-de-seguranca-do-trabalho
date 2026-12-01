@@ -1661,6 +1661,8 @@ class CentralMonitoramento(ctk.CTk):
         self._id_atualizacao_predefinicoes = 0
         self.predefinicoes_desbloqueadas = set()
         self.gravando_tudo = False
+        self._piscar_registro_after = None
+        self._cor_registro_ativa = False
         self.tamanho_gravacao_tudo = None
         self.recorder_eventos_thread = None
         self.diretorio_eventos_atual = None
@@ -3219,6 +3221,8 @@ class CentralMonitoramento(ctk.CTk):
                 self.recorder_eventos_thread.start()
 
                 self.btn_gravar_tudo.configure(text="parar registro de eventos", fg_color=self.ACCENT_RED)
+                self._cor_registro_ativa = True
+                self._piscar_registro_after = self.after(500, self._piscar_botao_registro)
                 print(f"[*] BIO: Registro de eventos iniciado: {self.diretorio_eventos_atual}")
             except Exception as e:
                 self.abrir_modal_alerta("Erro", f"Não foi possível iniciar o registro de eventos: {e}")
@@ -3229,7 +3233,21 @@ class CentralMonitoramento(ctk.CTk):
                 self.recorder_eventos_thread.parar()
                 self.recorder_eventos_thread = None
 
+            if self._piscar_registro_after is not None:
+                self.after_cancel(self._piscar_registro_after)
+                self._piscar_registro_after = None
+            self._cor_registro_ativa = False
             self.btn_gravar_tudo.configure(text="Registrar eventos", fg_color=self.GRAY_DARK)
+
+    def _piscar_botao_registro(self):
+        self._piscar_registro_after = None
+        if not self.gravando_tudo or not self.btn_gravar_tudo.winfo_exists():
+            return
+
+        self._cor_registro_ativa = not self._cor_registro_ativa
+        cor = self.ACCENT_RED if self._cor_registro_ativa else self.GRAY_DARK
+        self.btn_gravar_tudo.configure(fg_color=cor)
+        self._piscar_registro_after = self.after(500, self._piscar_botao_registro)
 
     def abrir_registros_eventos(self):
         diretorio_eventos = os.path.join(obter_documentos(), "Registros de eventos")
