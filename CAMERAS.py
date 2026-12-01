@@ -927,7 +927,6 @@ class VisualizadorRegistrosEventos(ctk.CTkToplevel):
         self.diretorio_eventos = diretorio_eventos
         self.title("Registros de eventos")
         self.configure(fg_color="#121212")
-        self.transient(parent)
         parent.update_idletasks()
         largura = max(800, parent.winfo_width())
         altura = max(600, parent.winfo_height())
@@ -1006,9 +1005,11 @@ class VisualizadorRegistrosEventos(ctk.CTkToplevel):
     def _exibir_maximizada(self):
         if not self.winfo_exists():
             return
+        self.attributes("-topmost", True)
         self.state("zoomed")
         self.lift()
         self.focus_force()
+        self.after(500, lambda: self.attributes("-topmost", False) if self.winfo_exists() else None)
 
     def carregar_imagens(self):
         self.pause_video()
