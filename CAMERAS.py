@@ -898,11 +898,12 @@ class MosaicoScreenshotThread(threading.Thread):
                     # Gera o mosaico (Numpy/BGR) fora da thread principal
                     mosaico_bgr = self.parent.gerar_frame_mosaico_completo()
 
-                    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")[:-3]
+                    timestamp = datetime.now().strftime("%d-%m-%Y_%H-%M-%S-%f")[:-3]
                     caminho_img = os.path.join(self.diretorio_saida, f"evento_{timestamp}.jpg")
 
                     # Salva como JPEG usando OpenCV com qualidade máxima (95)
-                    cv2.imwrite(caminho_img, mosaico_bgr, [int(cv2.IMWRITE_JPEG_QUALITY), 95])
+                    if not cv2.imwrite(caminho_img, mosaico_bgr, [int(cv2.IMWRITE_JPEG_QUALITY), 95]):
+                        raise OSError(f"Não foi possível gravar a imagem em {caminho_img}")
 
                     proximo_print = agora + self.intervalo
                 except Exception as e:
@@ -915,6 +916,206 @@ class MosaicoScreenshotThread(threading.Thread):
 
     def parar(self):
         self.rodando = False
+
+
+class VisualizadorRegistrosEventos(ctk.CTkToplevel):
+    EXTENSOES_IMAGEM = (".png", ".jpg", ".jpeg", ".bmp")
+
+    def __init__(self, parent, diretorio_eventos):
+        super().__init__(parent)
+        self.parent = parent
+        self.diretorio_eventos = diretorio_eventos
+        self.title("Registros de eventos")
+        self.configure(fg_color="#121212")
+        self.attributes("-fullscreen", True)
+        self.bind("<Escape>", lambda event: self.destroy())
+
+        self.image_paths = []
+        self.current_frame_idx = 0
+        self.is_playing = False
+        self.image_original = None
+        self.image_tk = None
+        self._resize_after_id = None
+
+        header = ctk.CTkFrame(self, fg_color="#1a1a1a", corner_radius=0)
+        header.pack(fill="x")
+        ctk.CTkLabel(
+            header, text="REGISTROS DE EVENTOS",
+            font=("Roboto", 18, "bold"), text_color="white"
+        ).pack(side="left", padx=20, pady=12)
+        ctk.CTkButton(
+            header, text="Atualizar", width=100,
+            command=self.carregar_imagens
+        ).pack(side="right", padx=8, pady=8)
+        ctk.CTkButton(
+            header, text="✖ SAIR", width=100,
+            fg_color=parent.ACCENT_RED, hover_color=parent.ACCENT_WINE,
+            command=self.destroy
+        ).pack(side="right", padx=8, pady=8)
+
+        self.video_container = ctk.CTkFrame(self, fg_color="black", corner_radius=0)
+        self.video_container.pack(expand=True, fill="both", padx=8, pady=(8, 2))
+        self.video_container.bind("<Configure>", self._ao_redimensionar)
+        self.image_label = ctk.CTkLabel(self.video_container, text="", fg_color="black")
+        self.image_label.place(relx=0.5, rely=0.5, anchor="center")
+
+        controls = ctk.CTkFrame(self, fg_color="#121212", corner_radius=0)
+        controls.pack(fill="x", padx=16, pady=(2, 12))
+
+        self.timeline = ctk.CTkSlider(
+            controls, from_=0, to=1, number_of_steps=1,
+            command=self._ao_mover_linha_do_tempo
+        )
+        self.timeline.pack(fill="x", padx=8, pady=(8, 2))
+        self.lbl_data = ctk.CTkLabel(controls, text="Nenhum registro encontrado")
+        self.lbl_data.pack(pady=(0, 4))
+
+        botoes = ctk.CTkFrame(controls, fg_color="transparent")
+        botoes.pack(pady=(0, 8))
+        self.btn_anterior = ctk.CTkButton(
+            botoes, text="⏮ Anterior", width=110, command=self.quadro_anterior
+        )
+        self.btn_anterior.pack(side="left", padx=4)
+        self.btn_play = ctk.CTkButton(
+            botoes, text="▶ Play", width=100, command=self.play_video
+        )
+        self.btn_play.pack(side="left", padx=4)
+        self.btn_pause = ctk.CTkButton(
+            botoes, text="⏸ Pause", width=100, command=self.pause_video
+        )
+        self.btn_pause.pack(side="left", padx=4)
+        self.btn_proximo = ctk.CTkButton(
+            botoes, text="⏭ Próximo", width=110, command=self.proximo_quadro
+        )
+        self.btn_proximo.pack(side="left", padx=4)
+        ctk.CTkLabel(botoes, text="Velocidade (FPS)").pack(side="left", padx=(16, 5))
+        self.fps_scale = ctk.CTkSlider(botoes, from_=1, to=30, number_of_steps=29)
+        self.fps_scale.set(10)
+        self.fps_scale.pack(side="left", padx=4)
+
+        self.carregar_imagens()
+        self.focus_force()
+
+    def carregar_imagens(self):
+        self.pause_video()
+        try:
+            os.makedirs(self.diretorio_eventos, exist_ok=True)
+            self.image_paths = [
+                os.path.join(self.diretorio_eventos, nome)
+                for nome in os.listdir(self.diretorio_eventos)
+                if nome.lower().endswith(self.EXTENSOES_IMAGEM)
+                and os.path.isfile(os.path.join(self.diretorio_eventos, nome))
+            ]
+            self.image_paths.sort(key=lambda caminho: os.path.getmtime(caminho))
+        except OSError as e:
+            print(f"[-] BIO: Erro ao carregar registros de eventos: {e}")
+            self.image_paths = []
+
+        self.current_frame_idx = 0
+        self.timeline.configure(
+            from_=0,
+            to=max(1, len(self.image_paths) - 1),
+            number_of_steps=max(1, len(self.image_paths) - 1)
+        )
+        self.timeline.set(0)
+        self.timeline.configure(state="normal" if len(self.image_paths) > 1 else "disabled")
+        self.btn_anterior.configure(state="normal" if len(self.image_paths) > 1 else "disabled")
+        self.btn_proximo.configure(state="normal" if len(self.image_paths) > 1 else "disabled")
+        self.btn_play.configure(state="normal" if self.image_paths else "disabled")
+        self.btn_pause.configure(state="normal" if self.image_paths else "disabled")
+
+        if self.image_paths:
+            self.mostrar_quadro(0)
+        else:
+            self.image_original = None
+            self.image_label.configure(image=None, text="Nenhuma foto registrada nesta pasta.")
+            self.lbl_data.configure(text="Nenhum registro encontrado")
+
+    def mostrar_quadro(self, index):
+        if not self.image_paths:
+            return
+        self.current_frame_idx = max(0, min(int(index), len(self.image_paths) - 1))
+        caminho = self.image_paths[self.current_frame_idx]
+        try:
+            with Image.open(caminho) as imagem:
+                self.image_original = imagem.convert("RGB")
+        except (OSError, ValueError) as e:
+            print(f"[-] BIO: Não foi possível abrir o registro {caminho}: {e}")
+            self.image_original = None
+            self.image_label.configure(image=None, text=f"Não foi possível abrir:\n{os.path.basename(caminho)}")
+            return
+
+        self.timeline.set(self.current_frame_idx)
+        self.lbl_data.configure(text=self._data_br(caminho))
+        self._renderizar_imagem()
+
+    def _renderizar_imagem(self):
+        if self.image_original is None:
+            return
+        largura = self.video_container.winfo_width()
+        altura = self.video_container.winfo_height()
+        if largura <= 1 or altura <= 1:
+            return
+        imagem = self.image_original.copy()
+        filtro = getattr(Image, "Resampling", Image).LANCZOS
+        imagem.thumbnail((largura, altura), filtro)
+        self.image_tk = ctk.CTkImage(
+            light_image=imagem, dark_image=imagem, size=imagem.size
+        )
+        self.image_label.configure(image=self.image_tk, text="")
+
+    def _ao_redimensionar(self, event):
+        if self._resize_after_id is not None:
+            self.after_cancel(self._resize_after_id)
+        self._resize_after_id = self.after(80, self._renderizar_imagem)
+
+    def _ao_mover_linha_do_tempo(self, valor):
+        if self.image_paths:
+            self.mostrar_quadro(round(float(valor)))
+
+    def _data_br(self, caminho):
+        nome = os.path.basename(caminho)
+        correspondencia = re.search(
+            r"(\d{2})-(\d{2})-(\d{4})_(\d{2})-(\d{2})-(\d{2})(?:-(\d{3}))?",
+            nome
+        )
+        if correspondencia:
+            dia, mes, ano, hora, minuto, segundo, milissegundo = correspondencia.groups()
+            sufixo = f".{milissegundo}" if milissegundo else ""
+            return f"{dia}/{mes}/{ano} {hora}:{minuto}:{segundo}{sufixo}"
+        instante = datetime.fromtimestamp(os.path.getmtime(caminho))
+        return instante.strftime("%d/%m/%Y %H:%M:%S")
+
+    def update_video_loop(self):
+        if not self.is_playing:
+            return
+        if self.current_frame_idx < len(self.image_paths) - 1:
+            self.mostrar_quadro(self.current_frame_idx + 1)
+            intervalo_ms = int(1000 / max(1, self.fps_scale.get()))
+            self.after(intervalo_ms, self.update_video_loop)
+        else:
+            self.pause_video()
+
+    def play_video(self):
+        if self.image_paths and not self.is_playing:
+            if self.current_frame_idx >= len(self.image_paths) - 1:
+                self.mostrar_quadro(0)
+            self.is_playing = True
+            self.update_video_loop()
+
+    def pause_video(self):
+        self.is_playing = False
+
+    def quadro_anterior(self):
+        if self.image_paths:
+            self.pause_video()
+            self.mostrar_quadro(self.current_frame_idx - 1)
+
+    def proximo_quadro(self):
+        if self.image_paths:
+            self.pause_video()
+            self.mostrar_quadro(self.current_frame_idx + 1)
+
 
 # --- CLASSE DE VÍDEO OTIMIZADA ---
 class CameraHandler:
@@ -1526,6 +1727,13 @@ class CentralMonitoramento(ctk.CTk):
                                          fg_color=self.GRAY_DARK, hover_color=self.ACCENT_RED,
                                          command=self.toggle_gravacao_tudo)
         self.btn_gravar_tudo.pack(pady=(0, 10), padx=10, fill="x")
+
+        self.btn_ver_registros = ctk.CTkButton(
+            self.sidebar, text="Ver registros de evento",
+            fg_color=self.GRAY_DARK, hover_color=self.ACCENT_RED,
+            command=self.abrir_registros_eventos
+        )
+        self.btn_ver_registros.pack(pady=(0, 10), padx=10, fill="x")
 
         self.tabview = ctk.CTkTabview(self.sidebar, fg_color="transparent",
                                       segmented_button_selected_color=self.ACCENT_RED,
@@ -2924,9 +3132,9 @@ class CentralMonitoramento(ctk.CTk):
         if not self.gravando_tudo:
             # Iniciar Registro de Eventos
             try:
-                docs_dir = obter_documentos()
-                timestamp = time.strftime("%Y%m%d_%H%M%S")
-                self.diretorio_eventos_atual = os.path.join(docs_dir, f"Registro_Eventos_{timestamp}")
+                self.diretorio_eventos_atual = os.path.join(
+                    obter_documentos(), "Registros de eventos"
+                )
                 os.makedirs(self.diretorio_eventos_atual, exist_ok=True)
 
                 self.gravando_tudo = True
@@ -2948,6 +3156,13 @@ class CentralMonitoramento(ctk.CTk):
 
             self.btn_gravar_tudo.configure(text="Registrar eventos", fg_color=self.GRAY_DARK)
             self.abrir_modal_alerta("Sucesso", "Registro de eventos finalizado e salvo em Documentos.", show_open_folder=True, command_folder=self.abrir_pasta_documentos)
+
+    def abrir_registros_eventos(self):
+        diretorio_eventos = os.path.join(obter_documentos(), "Registros de eventos")
+        try:
+            VisualizadorRegistrosEventos(self, diretorio_eventos)
+        except Exception as e:
+            self.abrir_modal_alerta("Erro", f"Não foi possível abrir os registros de eventos: {e}")
 
     def abrir_janela_configuracoes(self):
         modal = ctk.CTkToplevel(self)
