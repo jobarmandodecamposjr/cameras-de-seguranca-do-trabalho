@@ -928,12 +928,10 @@ class VisualizadorRegistrosEventos(ctk.CTkToplevel):
         self.title("")
         self.configure(fg_color="#121212")
         parent.update_idletasks()
-        largura = max(800, parent.winfo_width())
-        altura = max(600, parent.winfo_height())
-        x = parent.winfo_rootx()
-        y = parent.winfo_rooty()
-        self.geometry(f"{largura}x{altura}+{x}+{y}")
-        self.attributes("-fullscreen", True)
+        self.geometry(
+            f"{max(800, parent.winfo_width())}x{max(600, parent.winfo_height())}"
+            f"+{parent.winfo_rootx()}+{parent.winfo_rooty()}"
+        )
         self.bind("<Escape>", lambda event: self.destroy())
 
         self.image_paths = []
@@ -989,11 +987,54 @@ class VisualizadorRegistrosEventos(ctk.CTkToplevel):
     def _exibir_maximizada(self):
         if not self.winfo_exists():
             return
+        limites_monitor = self._obter_limites_monitor_principal()
+        if limites_monitor:
+            esquerda, topo, direita, base = limites_monitor
+            self.geometry(
+                f"{direita - esquerda}x{base - topo}+{esquerda}+{topo}"
+            )
+            self.update_idletasks()
         self.attributes("-topmost", True)
         self.attributes("-fullscreen", True)
+        self.update_idletasks()
         self.lift()
         self.focus_force()
         self.after(500, lambda: self.attributes("-topmost", False) if self.winfo_exists() else None)
+
+    def _obter_limites_monitor_principal(self):
+        if platform.system() != "Windows":
+            return None
+
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class MonitorInfo(ctypes.Structure):
+                _fields_ = [
+                    ("cbSize", wintypes.DWORD),
+                    ("rcMonitor", wintypes.RECT),
+                    ("rcWork", wintypes.RECT),
+                    ("dwFlags", wintypes.DWORD),
+                ]
+
+            user32 = ctypes.windll.user32
+            user32.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
+            user32.MonitorFromWindow.restype = wintypes.HANDLE
+            user32.GetMonitorInfoW.argtypes = [
+                wintypes.HANDLE, ctypes.POINTER(MonitorInfo)
+            ]
+            user32.GetMonitorInfoW.restype = wintypes.BOOL
+
+            monitor = user32.MonitorFromWindow(self.parent.winfo_id(), 2)
+            info = MonitorInfo()
+            info.cbSize = ctypes.sizeof(MonitorInfo)
+            if monitor and user32.GetMonitorInfoW(monitor, ctypes.byref(info)):
+                rect = info.rcMonitor
+                return rect.left, rect.top, rect.right, rect.bottom
+            print("[-] BIO: Não foi possível identificar o monitor da janela principal.")
+        except (AttributeError, OSError, TypeError) as e:
+            print(f"[-] BIO: Erro ao identificar o monitor principal: {e}")
+        return None
 
     def carregar_imagens(self):
         self.pause_video()
