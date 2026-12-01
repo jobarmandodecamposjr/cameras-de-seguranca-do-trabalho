@@ -927,7 +927,13 @@ class VisualizadorRegistrosEventos(ctk.CTkToplevel):
         self.diretorio_eventos = diretorio_eventos
         self.title("Registros de eventos")
         self.configure(fg_color="#121212")
-        self.attributes("-fullscreen", True)
+        parent.update_idletasks()
+        largura = max(800, parent.winfo_width())
+        altura = max(600, parent.winfo_height())
+        x = parent.winfo_rootx()
+        y = parent.winfo_rooty()
+        self.geometry(f"{largura}x{altura}+{x}+{y}")
+        self.resizable(True, True)
         self.bind("<Escape>", lambda event: self.destroy())
 
         self.image_paths = []
@@ -995,6 +1001,7 @@ class VisualizadorRegistrosEventos(ctk.CTkToplevel):
 
         self.carregar_imagens()
         self.focus_force()
+        self.after(100, lambda: self.state("zoomed"))
 
     def carregar_imagens(self):
         self.pause_video()
