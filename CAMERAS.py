@@ -929,9 +929,12 @@ class VisualizadorRegistrosEventos(ctk.CTkToplevel):
         self.configure(fg_color="#121212")
         self.resizable(True, True)
         parent.update_idletasks()
+        largura = min(1100, max(800, parent.winfo_width()))
+        altura = min(760, max(600, parent.winfo_height()))
         self.geometry(
-            f"{max(800, parent.winfo_width())}x{max(600, parent.winfo_height())}"
-            f"+{parent.winfo_rootx()}+{parent.winfo_rooty()}"
+            f"{largura}x{altura}"
+            f"+{parent.winfo_rootx() + (parent.winfo_width() - largura) // 2}"
+            f"+{parent.winfo_rooty() + (parent.winfo_height() - altura) // 2}"
         )
         self.bind("<Escape>", lambda event: self.destroy())
 
@@ -983,21 +986,24 @@ class VisualizadorRegistrosEventos(ctk.CTkToplevel):
         self.fps_scale.pack(side="left", padx=4)
 
         self.carregar_imagens()
-        self.after(100, self._exibir_maximizada)
+        self.after(100, self._exibir_janela)
 
-    def _exibir_maximizada(self):
+    def _exibir_janela(self):
         if not self.winfo_exists():
             return
         limites_monitor = self._obter_limites_monitor_principal()
         if limites_monitor:
             esquerda, topo, direita, base = limites_monitor
+            largura = min(1100, direita - esquerda)
+            altura = min(760, base - topo)
             self.geometry(
-                f"{direita - esquerda}x{base - topo}+{esquerda}+{topo}"
+                f"{largura}x{altura}"
+                f"+{esquerda + (direita - esquerda - largura) // 2}"
+                f"+{topo + (base - topo - altura) // 2}"
             )
         self.state("normal")
         self.update_idletasks()
         self.attributes("-topmost", True)
-        self.state("zoomed")
         self.update_idletasks()
         self.lift()
         self.focus_force()
