@@ -925,8 +925,9 @@ class VisualizadorRegistrosEventos(ctk.CTkToplevel):
         super().__init__(parent)
         self.parent = parent
         self.diretorio_eventos = diretorio_eventos
-        self.title("")
+        self.title("Registros de eventos")
         self.configure(fg_color="#121212")
+        self.resizable(True, True)
         parent.update_idletasks()
         self.geometry(
             f"{max(800, parent.winfo_width())}x{max(600, parent.winfo_height())}"
@@ -993,9 +994,10 @@ class VisualizadorRegistrosEventos(ctk.CTkToplevel):
             self.geometry(
                 f"{direita - esquerda}x{base - topo}+{esquerda}+{topo}"
             )
-            self.update_idletasks()
+        self.state("normal")
+        self.update_idletasks()
         self.attributes("-topmost", True)
-        self.attributes("-fullscreen", True)
+        self.state("zoomed")
         self.update_idletasks()
         self.lift()
         self.focus_force()
