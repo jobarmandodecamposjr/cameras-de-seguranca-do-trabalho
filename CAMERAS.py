@@ -986,20 +986,52 @@ class VisualizadorRegistrosEventos(ctk.CTkToplevel):
         if not self.winfo_exists():
             return
         limites_monitor = self._obter_limites_monitor_principal()
-        if not limites_monitor:
-            limites_monitor = (0, 0, self.winfo_screenwidth(), self.winfo_screenheight())
-        esquerda, topo, direita, base = limites_monitor
-        largura = min(800, direita - esquerda)
-        altura = min(600, base - topo)
-        self.geometry(
-            f"{largura}x{altura}"
-            f"+{esquerda + (direita - esquerda - largura) // 2}"
-            f"+{topo + (base - topo - altura) // 2}"
-        )
+        if limites_monitor and not self._posicionar_no_monitor(limites_monitor):
+            esquerda, topo, direita, base = limites_monitor
+            largura = min(800, direita - esquerda)
+            altura = min(600, base - topo)
+            self.geometry(
+                f"{largura}x{altura}"
+                f"+{esquerda + (direita - esquerda - largura) // 2}"
+                f"+{topo + (base - topo - altura) // 2}"
+            )
         self.attributes("-topmost", True)
         self.lift()
         self.focus_force()
         self.after(500, lambda: self.attributes("-topmost", False) if self.winfo_exists() else None)
+
+    def _posicionar_no_monitor(self, limites_monitor):
+        if platform.system() != "Windows":
+            return False
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            esquerda, topo, direita, base = limites_monitor
+            largura = min(800, direita - esquerda)
+            altura = min(600, base - topo)
+            x = esquerda + (direita - esquerda - largura) // 2
+            y = topo + (base - topo - altura) // 2
+
+            user32 = ctypes.windll.user32
+            user32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+            user32.GetAncestor.restype = wintypes.HWND
+            user32.SetWindowPos.argtypes = [
+                wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
+                ctypes.c_int, ctypes.c_int, wintypes.UINT
+            ]
+            user32.SetWindowPos.restype = wintypes.BOOL
+            hwnd = user32.GetAncestor(self.winfo_id(), 2)
+            if not hwnd:
+                raise OSError("Não foi possível obter a janela nativa do visualizador.")
+            if not user32.SetWindowPos(
+                hwnd, None, x, y, largura, altura, 0x0004 | 0x0010
+            ):
+                raise ctypes.WinError()
+            return True
+        except (AttributeError, OSError, TypeError) as e:
+            print(f"[-] BIO: Erro ao posicionar registros no monitor do sistema: {e}")
+            return False
 
     def _obter_limites_monitor_principal(self):
         if platform.system() != "Windows":
@@ -1018,6 +1050,8 @@ class VisualizadorRegistrosEventos(ctk.CTkToplevel):
                 ]
 
             user32 = ctypes.windll.user32
+            user32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+            user32.GetAncestor.restype = wintypes.HWND
             user32.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
             user32.MonitorFromWindow.restype = wintypes.HANDLE
             user32.GetMonitorInfoW.argtypes = [
@@ -1025,7 +1059,8 @@ class VisualizadorRegistrosEventos(ctk.CTkToplevel):
             ]
             user32.GetMonitorInfoW.restype = wintypes.BOOL
 
-            monitor = user32.MonitorFromWindow(self.parent.winfo_id(), 2)
+            hwnd_principal = user32.GetAncestor(self.parent.winfo_id(), 2)
+            monitor = user32.MonitorFromWindow(hwnd_principal or self.parent.winfo_id(), 2)
             info = MonitorInfo()
             info.cbSize = ctypes.sizeof(MonitorInfo)
             if monitor and user32.GetMonitorInfoW(monitor, ctypes.byref(info)):
