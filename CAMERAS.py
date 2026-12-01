@@ -3230,7 +3230,6 @@ class CentralMonitoramento(ctk.CTk):
                 self.recorder_eventos_thread = None
 
             self.btn_gravar_tudo.configure(text="Registrar eventos", fg_color=self.GRAY_DARK)
-            self.abrir_modal_alerta("Sucesso", "Registro de eventos finalizado e salvo em Documentos.", show_open_folder=True, command_folder=self.abrir_pasta_documentos)
 
     def abrir_registros_eventos(self):
         diretorio_eventos = os.path.join(obter_documentos(), "Registros de eventos")
