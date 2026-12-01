@@ -1004,6 +1004,7 @@ class VisualizadorRegistrosEventos(ctk.CTkToplevel):
         self.state("normal")
         self.update_idletasks()
         self.attributes("-topmost", True)
+        self.state("zoomed")
         self.update_idletasks()
         self.lift()
         self.focus_force()
