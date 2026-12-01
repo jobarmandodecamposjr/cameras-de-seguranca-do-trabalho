@@ -1052,15 +1052,27 @@ class VisualizadorRegistrosEventos(ctk.CTkToplevel):
             user32 = ctypes.windll.user32
             user32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
             user32.GetAncestor.restype = wintypes.HWND
-            user32.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
-            user32.MonitorFromWindow.restype = wintypes.HANDLE
+            user32.GetWindowRect.argtypes = [
+                wintypes.HWND, ctypes.POINTER(wintypes.RECT)
+            ]
+            user32.GetWindowRect.restype = wintypes.BOOL
+            user32.MonitorFromPoint.argtypes = [wintypes.POINT, wintypes.DWORD]
+            user32.MonitorFromPoint.restype = wintypes.HANDLE
             user32.GetMonitorInfoW.argtypes = [
                 wintypes.HANDLE, ctypes.POINTER(MonitorInfo)
             ]
             user32.GetMonitorInfoW.restype = wintypes.BOOL
 
             hwnd_principal = user32.GetAncestor(self.parent.winfo_id(), 2)
-            monitor = user32.MonitorFromWindow(hwnd_principal or self.parent.winfo_id(), 2)
+            hwnd_principal = hwnd_principal or self.parent.winfo_id()
+            rect_janela = wintypes.RECT()
+            if not user32.GetWindowRect(hwnd_principal, ctypes.byref(rect_janela)):
+                raise ctypes.WinError()
+            centro_janela = wintypes.POINT(
+                (rect_janela.left + rect_janela.right) // 2,
+                (rect_janela.top + rect_janela.bottom) // 2
+            )
+            monitor = user32.MonitorFromPoint(centro_janela, 2)
             info = MonitorInfo()
             info.cbSize = ctypes.sizeof(MonitorInfo)
             if monitor and user32.GetMonitorInfoW(monitor, ctypes.byref(info)):
