@@ -88,11 +88,42 @@ DIRETORIO_SAIDA = os.path.join(obter_desktop(), "Relatorio_Acessos")
 DIRETORIO_FOTOS = os.path.join(DIRETORIO_SAIDA, "fotos")
 ARQUIVO_CSV = os.path.join(DIRETORIO_SAIDA, "historico_acessos.csv")
 ARQUIVO_HTML = os.path.join(DIRETORIO_SAIDA, "relatorio_visual.html")
+DIAS_RETENCAO_REGISTROS_EVENTOS = 5
+INTERVALO_LIMPEZA_REGISTROS_EVENTOS_MS = 24 * 60 * 60 * 1000
+EXTENSOES_REGISTROS_EVENTOS = (".png", ".jpg", ".jpeg", ".bmp")
 
 # Cria as pastas caso não existam
 print(f"[*] BIO: Pasta de saída configurada em: {DIRETORIO_SAIDA}")
 os.makedirs(DIRETORIO_SAIDA, exist_ok=True)
 os.makedirs(DIRETORIO_FOTOS, exist_ok=True)
+
+def limpar_registros_eventos_antigos(diretorio):
+    """Remove capturas de eventos cuja última modificação passou do prazo de retenção."""
+    limite = time.time() - DIAS_RETENCAO_REGISTROS_EVENTOS * 24 * 60 * 60
+    removidas = 0
+
+    try:
+        with os.scandir(diretorio) as arquivos:
+            for arquivo in arquivos:
+                if os.path.splitext(arquivo.name)[1].lower() not in EXTENSOES_REGISTROS_EVENTOS:
+                    continue
+                try:
+                    if not arquivo.is_file(follow_symlinks=False):
+                        continue
+                    if arquivo.stat(follow_symlinks=False).st_mtime < limite:
+                        os.remove(arquivo.path)
+                        removidas += 1
+                except OSError as e:
+                    print(f"[-] BIO: Não foi possível remover {arquivo.path}: {e}")
+    except FileNotFoundError:
+        return
+    except OSError as e:
+        print(f"[-] BIO: Não foi possível verificar registros antigos em {diretorio}: {e}")
+        return
+
+    if removidas:
+        print(f"[*] BIO: {removidas} foto(s) de eventos com mais de "
+              f"{DIAS_RETENCAO_REGISTROS_EVENTOS} dias removida(s).")
 
 # Cache global para evitar leituras repetitivas do CSV
 CACHE_EVENTOS_BIO = {} # Formato: { "ID_DATA": {"tem_foto": bool, "leitor": str, "dispositivo": str} }
@@ -2008,7 +2039,21 @@ class CentralMonitoramento(ctk.CTk):
         self.last_button_state = None
         self._window_scaling = self._get_window_scaling()
         self._loop_counter = 0
+        self._agendar_limpeza_registros_eventos()
         self.loop_exibicao()
+
+    def _agendar_limpeza_registros_eventos(self):
+        diretorio_eventos = os.path.join(obter_documentos(), "Registros de eventos")
+        threading.Thread(
+            target=limpar_registros_eventos_antigos,
+            args=(diretorio_eventos,),
+            name="LimpezaRegistrosEventos",
+            daemon=True
+        ).start()
+        self.after(
+            INTERVALO_LIMPEZA_REGISTROS_EVENTOS_MS,
+            self._agendar_limpeza_registros_eventos
+        )
 
     def _iniciar_monitoramento_bio(self):
         if hasattr(self, 'bio_thread') and self.bio_thread.is_alive():
