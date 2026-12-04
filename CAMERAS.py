@@ -1633,9 +1633,9 @@ class CentralMonitoramento(ctk.CTk):
 
     def configurar_variaveis_grid(self, num_slots):
         """Define as dimensões do grid com base na quantidade de slots."""
-        # Garante que o valor esteja entre 1 e 100
+        # Garante que o valor esteja entre 1 e 40
         try:
-            num_slots = max(1, min(100, int(num_slots)))
+            num_slots = max(1, min(40, int(num_slots)))
         except:
             num_slots = 20
 
@@ -3416,8 +3416,8 @@ class CentralMonitoramento(ctk.CTk):
             self.abrir_modal_alerta("Erro", "Digite um número válido.")
             return
 
-        if not 1 <= nova_qtd <= 100:
-            self.abrir_modal_alerta("Erro", "A quantidade deve ser entre 1 e 100.")
+        if not 1 <= nova_qtd <= 40:
+            self.abrir_modal_alerta("Erro", "A quantidade deve ser entre 1 e 40.")
             return
         if nova_qtd != self.num_slots:
             self.mudar_quantidade_slots(nova_qtd)
@@ -3429,7 +3429,7 @@ class CentralMonitoramento(ctk.CTk):
             self.abrir_modal_alerta("Erro", "Digite um número válido.")
             return
 
-        nova_qtd = max(1, min(100, quantidade_atual + variacao))
+        nova_qtd = max(1, min(40, quantidade_atual + variacao))
         if nova_qtd != self.num_slots:
             self.mudar_quantidade_slots(nova_qtd)
         else:
