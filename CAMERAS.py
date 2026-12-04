@@ -1911,6 +1911,11 @@ class CentralMonitoramento(ctk.CTk):
         )
 
         ctk.CTkButton(
+            frame_controles_quantidade, text="Ok", width=38,
+            fg_color=self.GRAY_DARK, hover_color=self.ACCENT_RED,
+            command=self.aplicar_quantidade_cameras_digitada
+        ).pack(side="left", padx=(0, 4))
+        ctk.CTkButton(
             frame_controles_quantidade, text="◀", width=28,
             fg_color=self.GRAY_DARK, hover_color=self.ACCENT_RED,
             command=lambda: self.ajustar_quantidade_cameras(-1)
