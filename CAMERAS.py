@@ -10,6 +10,7 @@ import base64
 import io
 import threading
 import time
+import shutil
 import socket
 import queue
 import collections
@@ -88,8 +89,7 @@ DIRETORIO_SAIDA = os.path.join(obter_desktop(), "Relatorio_Acessos")
 DIRETORIO_FOTOS = os.path.join(DIRETORIO_SAIDA, "fotos")
 ARQUIVO_CSV = os.path.join(DIRETORIO_SAIDA, "historico_acessos.csv")
 ARQUIVO_HTML = os.path.join(DIRETORIO_SAIDA, "relatorio_visual.html")
-DIAS_RETENCAO_REGISTROS_EVENTOS = 5
-INTERVALO_LIMPEZA_REGISTROS_EVENTOS_MS = 24 * 60 * 60 * 1000
+ESPACO_LIVRE_MINIMO_REGISTROS_EVENTOS_BYTES = 40 * 1024 ** 3
 EXTENSOES_REGISTROS_EVENTOS = (".png", ".jpg", ".jpeg", ".bmp")
 
 # Cria as pastas caso não existam
@@ -97,33 +97,66 @@ print(f"[*] BIO: Pasta de saída configurada em: {DIRETORIO_SAIDA}")
 os.makedirs(DIRETORIO_SAIDA, exist_ok=True)
 os.makedirs(DIRETORIO_FOTOS, exist_ok=True)
 
-def limpar_registros_eventos_antigos(diretorio):
-    """Remove capturas de eventos cuja última modificação passou do prazo de retenção."""
-    limite = time.time() - DIAS_RETENCAO_REGISTROS_EVENTOS * 24 * 60 * 60
-    removidas = 0
+def limpar_registros_eventos_por_espaco(diretorio):
+    """Remove as fotos mais antigas até haver 40 GB livres no disco C:."""
+    diretorio_real = os.path.splitdrive(os.path.realpath(diretorio))[0].upper()
+    if diretorio_real != "C:":
+        print(f"[-] BIO: A pasta de eventos não está no disco C:; limpeza ignorada ({diretorio}).")
+        return
 
+    try:
+        espaco_livre = shutil.disk_usage("C:\\").free
+    except OSError as e:
+        print(f"[-] BIO: Não foi possível verificar o espaço livre no disco C: {e}")
+        return
+
+    if espaco_livre >= ESPACO_LIVRE_MINIMO_REGISTROS_EVENTOS_BYTES:
+        print("[*] BIO: Espaço livre no disco C: dentro do limite; nenhuma foto removida.")
+        return
+
+    fotos = []
     try:
         with os.scandir(diretorio) as arquivos:
             for arquivo in arquivos:
                 if os.path.splitext(arquivo.name)[1].lower() not in EXTENSOES_REGISTROS_EVENTOS:
                     continue
                 try:
-                    if not arquivo.is_file(follow_symlinks=False):
-                        continue
-                    if arquivo.stat(follow_symlinks=False).st_mtime < limite:
-                        os.remove(arquivo.path)
-                        removidas += 1
+                    if arquivo.is_file(follow_symlinks=False):
+                        fotos.append((arquivo.stat(follow_symlinks=False).st_mtime, arquivo.path))
                 except OSError as e:
-                    print(f"[-] BIO: Não foi possível remover {arquivo.path}: {e}")
+                    print(f"[-] BIO: Não foi possível verificar {arquivo.path}: {e}")
     except FileNotFoundError:
         return
     except OSError as e:
-        print(f"[-] BIO: Não foi possível verificar registros antigos em {diretorio}: {e}")
+        print(f"[-] BIO: Não foi possível verificar registros de eventos em {diretorio}: {e}")
         return
 
+    fotos.sort(key=lambda foto: foto[0])
+    removidas = 0
+
+    for _, caminho_foto in fotos:
+        if espaco_livre >= ESPACO_LIVRE_MINIMO_REGISTROS_EVENTOS_BYTES:
+            break
+        try:
+            os.remove(caminho_foto)
+            removidas += 1
+        except FileNotFoundError:
+            continue
+        except OSError as e:
+            print(f"[-] BIO: Não foi possível remover {caminho_foto}: {e}")
+            continue
+
+        try:
+            espaco_livre = shutil.disk_usage("C:\\").free
+        except OSError as e:
+            print(f"[-] BIO: Não foi possível verificar o espaço livre no disco C: {e}")
+            return
+
     if removidas:
-        print(f"[*] BIO: {removidas} foto(s) de eventos com mais de "
-              f"{DIAS_RETENCAO_REGISTROS_EVENTOS} dias removida(s).")
+        print(f"[*] BIO: {removidas} foto(s) antiga(s) de eventos removida(s) "
+              f"para liberar espaço no disco C:.")
+    if espaco_livre < ESPACO_LIVRE_MINIMO_REGISTROS_EVENTOS_BYTES:
+        print("[-] BIO: Não foi possível liberar 40 GB no disco C: removendo as fotos disponíveis.")
 
 # Cache global para evitar leituras repetitivas do CSV
 CACHE_EVENTOS_BIO = {} # Formato: { "ID_DATA": {"tem_foto": bool, "leitor": str, "dispositivo": str} }
@@ -1855,6 +1888,39 @@ class CentralMonitoramento(ctk.CTk):
         )
         self.btn_ver_registros.pack(pady=(0, 10), padx=10, fill="x")
 
+        frame_quantidade_cameras = ctk.CTkFrame(self.sidebar, fg_color="transparent")
+        frame_quantidade_cameras.pack(fill="x", padx=10, pady=(0, 10))
+        ctk.CTkLabel(
+            frame_quantidade_cameras,
+            text="Quantidade de câmeras",
+            font=("Roboto", 12),
+            text_color=self.TEXT_S
+        ).pack(side="left", expand=True, anchor="w")
+
+        frame_controles_quantidade = ctk.CTkFrame(
+            frame_quantidade_cameras, fg_color="transparent"
+        )
+        frame_controles_quantidade.pack(side="right")
+        self.entry_quantidade_cameras = ctk.CTkEntry(
+            frame_controles_quantidade, width=48, justify="center"
+        )
+        self.entry_quantidade_cameras.insert(0, str(self.num_slots))
+        self.entry_quantidade_cameras.pack(side="left", padx=(0, 4))
+        self.entry_quantidade_cameras.bind(
+            "<Return>", lambda event: self.aplicar_quantidade_cameras_digitada()
+        )
+
+        ctk.CTkButton(
+            frame_controles_quantidade, text="◀", width=28,
+            fg_color=self.GRAY_DARK, hover_color=self.ACCENT_RED,
+            command=lambda: self.ajustar_quantidade_cameras(-1)
+        ).pack(side="left", padx=(0, 4))
+        ctk.CTkButton(
+            frame_controles_quantidade, text="▶", width=28,
+            fg_color=self.GRAY_DARK, hover_color=self.ACCENT_RED,
+            command=lambda: self.ajustar_quantidade_cameras(1)
+        ).pack(side="left")
+
         self.tabview = ctk.CTkTabview(self.sidebar, fg_color="transparent",
                                       segmented_button_selected_color=self.ACCENT_RED,
                                       segmented_button_unselected_hover_color=self.ACCENT_WINE,
@@ -2039,21 +2105,17 @@ class CentralMonitoramento(ctk.CTk):
         self.last_button_state = None
         self._window_scaling = self._get_window_scaling()
         self._loop_counter = 0
-        self._agendar_limpeza_registros_eventos()
+        self._iniciar_limpeza_registros_eventos()
         self.loop_exibicao()
 
-    def _agendar_limpeza_registros_eventos(self):
+    def _iniciar_limpeza_registros_eventos(self):
         diretorio_eventos = os.path.join(obter_documentos(), "Registros de eventos")
         threading.Thread(
-            target=limpar_registros_eventos_antigos,
+            target=limpar_registros_eventos_por_espaco,
             args=(diretorio_eventos,),
             name="LimpezaRegistrosEventos",
             daemon=True
         ).start()
-        self.after(
-            INTERVALO_LIMPEZA_REGISTROS_EVENTOS_MS,
-            self._agendar_limpeza_registros_eventos
-        )
 
     def _iniciar_monitoramento_bio(self):
         if hasattr(self, 'bio_thread') and self.bio_thread.is_alive():
@@ -3347,31 +3409,32 @@ class CentralMonitoramento(ctk.CTk):
         seg_button.set(self.tamanho_preview)
         seg_button.pack(pady=10, padx=20, fill="x")
 
-        # Seleção de Quantidade de Câmeras (Grid)
-        ctk.CTkLabel(modal, text="Quantidade de câmeras (Grid 1-100):", font=("Roboto", 14), text_color=self.TEXT_S).pack(pady=(20, 5))
+    def aplicar_quantidade_cameras_digitada(self):
+        try:
+            nova_qtd = int(self.entry_quantidade_cameras.get())
+        except ValueError:
+            self.abrir_modal_alerta("Erro", "Digite um número válido.")
+            return
 
-        frame_grid = ctk.CTkFrame(modal, fg_color="transparent")
-        frame_grid.pack(pady=5, padx=20, fill="x")
+        if not 1 <= nova_qtd <= 100:
+            self.abrir_modal_alerta("Erro", "A quantidade deve ser entre 1 e 100.")
+            return
+        if nova_qtd != self.num_slots:
+            self.mudar_quantidade_slots(nova_qtd)
 
-        entry_grid = ctk.CTkEntry(frame_grid, width=100, placeholder_text="Ex: 24")
-        entry_grid.insert(0, str(self.num_slots))
-        entry_grid.pack(side="left", padx=(0, 10))
+    def ajustar_quantidade_cameras(self, variacao):
+        try:
+            quantidade_atual = int(self.entry_quantidade_cameras.get())
+        except ValueError:
+            self.abrir_modal_alerta("Erro", "Digite um número válido.")
+            return
 
-        def aplicar_custom_grid():
-            try:
-                nova_qtd = int(entry_grid.get())
-                if 1 <= nova_qtd <= 100:
-                    if nova_qtd != self.num_slots:
-                        self.mudar_quantidade_slots(nova_qtd)
-                else:
-                    self.abrir_modal_alerta("Erro", "A quantidade deve ser entre 1 e 100.")
-            except ValueError:
-                self.abrir_modal_alerta("Erro", "Digite um número válido.")
-
-        btn_aplicar = ctk.CTkButton(frame_grid, text="Aplicar", width=120,
-                                     fg_color=self.GRAY_DARK, hover_color=self.ACCENT_RED,
-                                     command=aplicar_custom_grid)
-        btn_aplicar.pack(side="left")
+        nova_qtd = max(1, min(100, quantidade_atual + variacao))
+        if nova_qtd != self.num_slots:
+            self.mudar_quantidade_slots(nova_qtd)
+        else:
+            self.entry_quantidade_cameras.delete(0, "end")
+            self.entry_quantidade_cameras.insert(0, str(nova_qtd))
 
     def mudar_quantidade_slots(self, nova_qtd):
         """Altera a quantidade de slots do grid e reconstrói a interface."""
@@ -3379,6 +3442,9 @@ class CentralMonitoramento(ctk.CTk):
 
         # 1. Salva nova preferência
         self.num_slots = nova_qtd
+        if hasattr(self, "entry_quantidade_cameras"):
+            self.entry_quantidade_cameras.delete(0, "end")
+            self.entry_quantidade_cameras.insert(0, str(nova_qtd))
 
         # 2. Para handlers e limpa caches
         for h in self.camera_handlers.values():
